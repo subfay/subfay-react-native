@@ -1,0 +1,163 @@
+# Subfay React Native SDK
+
+Entitlements, customers and consumable balances for React Native apps.
+
+Pure JavaScript. No native module, no `pod install`, no rebuild — it ships over
+OTA like the rest of your bundle.
+
+## Install
+
+```bash
+npm install @subfay/react-native
+```
+
+Optional, but recommended — without it the session lives in memory and the user
+is re-identified on every cold start:
+
+```bash
+npm install @react-native-async-storage/async-storage
+```
+
+The SDK picks up AsyncStorage automatically when it is installed.
+
+## Quick start
+
+```typescript
+import { Subfay, useHasEntitlement } from '@subfay/react-native';
+
+// Once, at startup. Publishable key only — see "Which key" below.
+await Subfay.configure('pk_live_xxxxx', 'production');
+
+// When the user signs in
+await Subfay.identify('user_12345');
+```
+
+```tsx
+function PremiumScreen() {
+  const { isActive, loading } = useHasEntitlement('premium');
+
+  if (loading) return <Spinner />;
+  return isActive ? <PremiumContent /> : <Paywall />;
+}
+```
+
+## Which key
+
+Subfay issues four keys per app. This SDK takes the **publishable** one:
+
+| Key | Where |
+|---|---|
+| `pk_live_` / `pk_test_` | Here — it ships inside your app |
+| `sk_live_` / `sk_test_` | Your server only |
+
+`configure()` rejects an `sk_` key rather than letting it reach a device. It
+also rejects a key whose environment does not match the one you passed, so a
+sandbox key cannot quietly end up in a production build.
+
+## Purchases
+
+This SDK does not run store transactions. Take the purchase with
+`expo-in-app-purchases` or `react-native-iap`, send the receipt to **your**
+server, and validate it there:
+
+```
+app  ──purchase──▶  store
+app  ──receipt───▶  your server  ──POST /iap/validate (sk_)──▶  Subfay
+app  ◀──entitlement via this SDK──────────────────────────────────┘
+```
+
+The receipt is validated with your secret key, which is why that step belongs on
+your server. Once Subfay records the entitlement, it shows up here.
+
+## Offline
+
+Entitlements are cached and survive a failed refresh. A user who paid and then
+lost signal keeps their access; `isStale` tells you the values were not
+confirmed this session.
+
+```typescript
+const { entitlements, isStale } = useEntitlements();
+```
+
+Balances are deliberately **not** cached — a stale coin count that lets someone
+spend twice is worse than showing nothing.
+
+## API
+
+### `Subfay.configure(apiKey, environment?, options?)`
+
+| Option | Default | |
+|---|---|---|
+| `baseUrl` | production API | Point at staging or a local server |
+| `timeout` | `30000` | Request timeout, ms |
+| `staleAfter` | `300000` | How long a cached snapshot is trusted before a foreground refresh |
+| `storage` | AsyncStorage, else memory | Supply MMKV, SecureStore or a test double |
+| `refreshOnForeground` | `true` | Refresh when the app returns to the foreground |
+| `fetch` | global | Custom transport |
+
+### Customer
+
+- `identify(externalId)` → `CustomerIdentity` — your own user id. Safe to call
+  on every launch.
+- `getCurrentCustomer()` → `CustomerIdentity | null`
+- `getCustomerProfile({ refresh? })` → `Customer` — email, locale, custom
+  attributes. A separate call because most screens do not need it.
+- `logout()`
+
+`identify()` returns an identity (`customerId`, `externalId`, `isNewCustomer`),
+not a full profile — that is what the endpoint returns, and fetching the profile
+would cost a second round trip on your login path.
+
+### Entitlements
+
+- `getEntitlements()` → `string[]` — active keys, from cache
+- `getEntitlementDetails()` → `Entitlement[]` — with expiry
+- `hasEntitlement(key)` → `boolean`
+- `syncEntitlements()` → refetch
+- `observeEntitlements(cb)` → unsubscribe function
+
+Duplicate keys are collapsed to the grant that expires last, so a renewal
+overlapping the term it replaced reads as one entitlement.
+
+### Balances
+
+- `getBalances()` → `ConsumableBalance[]`
+- `getBalance(productId)` → `number` (`0` when absent)
+- `consume(productId, amount, { idempotencyKey, reason? })` → new balance
+
+There is no `grant()`. Granting needs a secret key — award balances from your
+server.
+
+`idempotencyKey` should identify the action, not the attempt, so a retry after a
+dropped response does not charge the user twice.
+
+## Hooks
+
+| Hook | Returns |
+|---|---|
+| `useEntitlements()` | `entitlements`, `loading`, `isStale`, `error`, `refresh` |
+| `useHasEntitlement(key)` | `isActive`, `loading`, `isStale`, `error`, `refresh` |
+| `useCustomer()` | `customer`, `loading`, `error` |
+| `useBalances()` | `balances`, `loading`, `error`, `refresh` |
+
+`isActive` is `false` while loading, so gating a paid feature on it directly
+keeps it closed until the answer is known.
+
+Hooks read the shared `Subfay` instance — there is no provider to mount, and
+non-component code (a navigation guard, an interceptor) can ask the same
+question.
+
+## Testing
+
+Inject `fetch` and a storage double:
+
+```typescript
+import { SubfaySDK, MemoryStorage } from '@subfay/react-native';
+
+const sdk = new SubfaySDK();
+await sdk.configure('pk_test_...', 'sandbox', {
+  storage: new MemoryStorage(),
+  refreshOnForeground: false,
+  fetch: myFakeFetch,
+});
+```
