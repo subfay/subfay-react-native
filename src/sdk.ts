@@ -5,6 +5,8 @@ import {
   type ConsumableBalance,
   type Entitlement,
   type IdentifyCustomerResponse,
+  type PurchasePlatform,
+  type ValidatePurchaseResponse,
 } from '@subfay/sdk';
 
 import { Emitter } from './emitter';
@@ -261,6 +263,62 @@ export class SubfaySDK {
   async hasEntitlement(key: string): Promise<boolean> {
     await this.restored;
     return this.entitlementKeys.includes(key);
+  }
+
+  /**
+   * Sends a completed store purchase to the backend for verification.
+   *
+   * Call this as soon as the store reports success, before finishing the
+   * transaction: the backend asks Apple or Google directly whether the
+   * transaction is real and what it bought, so a client that lies gains
+   * nothing. On success the entitlement cache is refreshed, which means
+   * `hasEntitlement()` reflects the new purchase without a second call.
+   *
+   * `appUserId` defaults to the identified user, so the common path is just
+   * `validatePurchase({ platform: 'ios', transactionId })`.
+   */
+  async validatePurchase(purchase: {
+    platform: PurchasePlatform;
+    transactionId?: string;
+    receiptData?: string;
+    appUserId?: string;
+  }): Promise<ValidatePurchaseResponse> {
+    const client = this.requireClient();
+    await this.restored;
+
+    const appUserId = purchase.appUserId ?? this.identity?.externalId;
+    if (!appUserId) {
+      throw new SubfayNotIdentifiedError(
+        'Call identify() before validating a purchase, or pass appUserId explicitly.'
+      );
+    }
+
+    // Built key by key rather than spread with undefined values: the core
+    // client is compiled with exactOptionalPropertyTypes, so an explicit
+    // `transactionId: undefined` is not the same as omitting it.
+    const result = await client.validatePurchase({
+      platform: purchase.platform,
+      appUserId,
+      ...(purchase.transactionId !== undefined
+        ? { transactionId: purchase.transactionId }
+        : {}),
+      ...(purchase.receiptData !== undefined
+        ? { receiptData: purchase.receiptData }
+        : {}),
+    });
+
+    // The grant already happened server-side; refreshing here is what makes it
+    // visible to hasEntitlement() and the hooks. A failed refresh must not turn
+    // a successful purchase into a thrown error, so it is best-effort.
+    if (result.isValid) {
+      try {
+        await this.syncEntitlements();
+      } catch {
+        this.isStale = true;
+      }
+    }
+
+    return result;
   }
 
   /**

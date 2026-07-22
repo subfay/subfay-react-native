@@ -10,7 +10,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --format cjs,esm --dts --external react --external react-native",
+    "build": "tsup src/index.ts --format cjs,esm --dts --dts-resolve --external react --external react-native",
     "dev": "npm run build -- --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
@@ -25,9 +25,6 @@
   ],
   "author": "InApp Platform Team",
   "license": "MIT",
-  "dependencies": {
-    "@subfay/sdk": "file:../typescript"
-  },
   "peerDependencies": {
     "react": ">=16.8.0",
     "react-native": ">=0.60.0"
@@ -38,6 +35,8 @@
     }
   },
   "devDependencies": {
+    "//": "The core client is bundled into dist at build time rather than resolved at runtime, so consumers installing this package do not need a published @subfay/sdk.",
+    "@subfay/sdk": "file:../typescript",
     "@types/node": "^26.1.1",
     "@types/react": "^18.0.0",
     "react": "^18.2.0",

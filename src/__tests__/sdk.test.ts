@@ -394,3 +394,94 @@ describe('balances', () => {
     expect((sdk as unknown as Record<string, unknown>).grantBalance).toBeUndefined();
   });
 });
+
+describe('validatePurchase', () => {
+  const validated = {
+    isValid: true,
+    activeEntitlements: [{ id: 'e1', key: 'pro', isActive: true }],
+    expirationDates: { pro: '2999-01-01T00:00:00Z' },
+  };
+
+  /** identify → validate → entitlements, so the flow after a real purchase. */
+  function purchaseRoute(entitlementKeys: string[]) {
+    return (url: string) => {
+      if (url.includes('/customers/identify')) return identifyResponse;
+      if (url.includes('/iap/validate')) return validated;
+      return entitlements(entitlementKeys);
+    };
+  }
+
+  it('sends the transaction and reports the store verdict', async () => {
+    const fetchImpl = fakeFetch(purchaseRoute(['pro']));
+    const { sdk, options } = makeSdk(fetchImpl);
+    await sdk.configure(PK, 'production', options);
+    await sdk.identify('user_1');
+
+    const result = await sdk.validatePurchase({
+      platform: 'ios',
+      transactionId: '2000000900000001',
+    });
+
+    expect(result.isValid).toBe(true);
+    const called = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls
+      .map(([url]: [string]) => url);
+    expect(called.some((u) => u.includes('/iap/validate'))).toBe(true);
+  });
+
+  /**
+   * The app should not have to repeat who the user is on every purchase; the
+   * identity established at login is the one the grant belongs to.
+   */
+  it('defaults appUserId to the identified user', async () => {
+    const fetchImpl = fakeFetch(purchaseRoute(['pro']));
+    const { sdk, options } = makeSdk(fetchImpl);
+    await sdk.configure(PK, 'production', options);
+    await sdk.identify('user_1');
+
+    await sdk.validatePurchase({ platform: 'ios', transactionId: '1' });
+
+    const call = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls
+      .find(([url]: [string]) => url.includes('/iap/validate'));
+    expect(JSON.parse(call[1].body).appUserId).toBe('user_1');
+  });
+
+  it('refuses to validate when nobody has been identified', async () => {
+    const fetchImpl = fakeFetch(purchaseRoute(['pro']));
+    const { sdk, options } = makeSdk(fetchImpl);
+    await sdk.configure(PK, 'production', options);
+
+    await expect(
+      sdk.validatePurchase({ platform: 'ios', transactionId: '1' })
+    ).rejects.toThrow(/identify/i);
+  });
+
+  /**
+   * The whole point of validating is that access appears. If the cache were not
+   * refreshed the user would have paid and still be locked out until the next
+   * foreground event.
+   */
+  it('makes the new entitlement visible without a second call', async () => {
+    // The backend only grants once the purchase is validated, so entitlements
+    // read before that call must come back empty — otherwise this would pass
+    // even if the cache were never refreshed.
+    let granted = false;
+    const fetchImpl = fakeFetch((url: string) => {
+      if (url.includes('/customers/identify')) return identifyResponse;
+      if (url.includes('/iap/validate')) {
+        granted = true;
+        return validated;
+      }
+      return entitlements(granted ? ['pro'] : []);
+    });
+
+    const { sdk, options } = makeSdk(fetchImpl);
+    await sdk.configure(PK, 'production', options);
+    await sdk.identify('user_1');
+
+    expect(await sdk.hasEntitlement('pro')).toBe(false);
+
+    await sdk.validatePurchase({ platform: 'ios', transactionId: '1' });
+
+    expect(await sdk.hasEntitlement('pro')).toBe(true);
+  });
+});
