@@ -1,6 +1,6 @@
 {
   "name": "@subfay/react-native",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "React Native SDK for Subfay - entitlements, customers and consumable balances",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -52,7 +52,7 @@
     }
   },
   "devDependencies": {
-    "@subfay/sdk": "^1.0.0",
+    "@subfay/sdk": "^2.0.0",
     "@types/node": "^26.1.1",
     "@types/react": "^18.0.0",
     "react": "^18.2.0",

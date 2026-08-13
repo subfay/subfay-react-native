@@ -57,9 +57,10 @@ export {
 } from './errors';
 
 // Errors and types from the core client, re-exported so callers import from
-// one place rather than depending on the transitive package directly.
+// one place rather than depending on the transitive package directly. The core
+// base error is intentionally not re-exported — this layer exposes its own
+// SubfayError (above); catch the specific core errors below by name.
 export {
-  InAppError,
   AuthenticationError,
   AuthorizationError,
   NotFoundError,
