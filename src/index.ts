@@ -78,6 +78,11 @@ export type {
   CustomerEntitlements,
   ConsumableBalance,
   BalanceTransaction,
+  CurrentOffering,
+  CurrentPlanInfo,
+  OfferingPlan,
+  OfferingPlanProduct,
+  PaywallInfo,
 } from '@subfay/sdk';
 
 export const VERSION = '1.0.0';

@@ -69,6 +69,40 @@ app  ◀──entitlement via this SDK──────────────
 The receipt is validated with your secret key, which is why that step belongs on
 your server. Once Subfay records the entitlement, it shows up here.
 
+## Paywall
+
+Design a paywall in the Subfay dashboard (Offerings → Design paywall) and render
+it natively — no app update needed to change it. The UI lives in a subpath so the
+core SDK stays pure-JS:
+
+```tsx
+import { Paywall } from '@subfay/react-native/ui';
+import { Subfay } from '@subfay/react-native';
+
+<Paywall
+  onPurchase={async (plan) => {
+    // Run the store transaction with your IAP library, then validate:
+    const productId = plan.products[0]?.storeProductId;
+    const result = await requestPurchase(productId);            // expo-iap / react-native-iap
+    await Subfay.validatePurchase({ platform: 'ios', transactionId: result.transactionId });
+  }}
+  onRestore={() => restorePurchases()}
+  onClose={() => navigation.goBack()}
+/>
+```
+
+`Paywall` fetches the current offering itself (pass `offering` to skip the
+fetch). Purchases stay in your hands — the SDK never runs a store transaction —
+so `onPurchase` is where you call your IAP library and then
+`Subfay.validatePurchase`. When the offering has no paywall configured, it
+renders `fallback` (default: nothing) so you can show your own UI.
+
+You can also read the offering data directly:
+
+```typescript
+const offering = await Subfay.getCurrentOffering(); // { plans, currentPlan, paywall } | null
+```
+
 ## Offline
 
 Entitlements are cached and survive a failed refresh. A user who paid and then

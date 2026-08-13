@@ -1,8 +1,10 @@
 import {
   SubfayClient,
   AuthenticationError,
+  NotFoundError,
   type Customer,
   type ConsumableBalance,
+  type CurrentOffering,
   type Entitlement,
   type IdentifyCustomerResponse,
   type PurchasePlatform,
@@ -377,6 +379,30 @@ export class SubfaySDK {
    */
   observeEntitlements(listener: (entitlements: string[]) => void): () => void {
     return this.entitlementsChanged.subscribe(listener);
+  }
+
+  // ==========================================================================
+  // Offerings & Paywall
+  // ==========================================================================
+
+  /**
+   * Fetches the current offering — its plans and, when designed in the
+   * dashboard, the visual paywall config the <Paywall> component renders.
+   *
+   * Returns null when no offering is marked current, so callers can fall back
+   * to their own UI. Uses the identified customer (if any) so the response can
+   * flag the user's active plan for upgrade/downgrade display.
+   */
+  async getCurrentOffering(): Promise<CurrentOffering | null> {
+    const client = this.requireClient();
+    await this.restored;
+
+    try {
+      return await client.getCurrentOffering(this.identity?.customerId);
+    } catch (error) {
+      if (error instanceof NotFoundError) return null;
+      throw error;
+    }
   }
 
   // ==========================================================================
