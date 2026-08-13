@@ -1,0 +1,50 @@
+name: Release
+
+# Publishes @subfay/react-native to npm. Trigger by pushing a tag like v1.2.3,
+# or run manually. The version comes from package.json — bump it before tagging.
+#
+# @subfay/sdk (the core client) is a devDependency bundled into dist at build
+# time, so it must already be published to npm — publish @subfay/sdk first.
+#
+# Requires the repo secret NPM_TOKEN (an npm automation token with publish
+# rights to the @subfay scope).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and pack but do not publish
+        type: boolean
+        default: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+
+      # npm install (not ci): the lockfile is regenerated on the first release
+      # once @subfay/sdk is on npm. After that first release commits a registry
+      # lockfile, this can switch to `npm ci`.
+      - run: npm install
+      - run: npm run build
+      - run: npm test
+
+      - name: Publish
+        if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --provenance
+
+      - name: Pack (dry run)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
+        run: npm publish --access public --dry-run

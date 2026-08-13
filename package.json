@@ -52,8 +52,7 @@
     }
   },
   "devDependencies": {
-    "//": "The core client is bundled into dist at build time rather than resolved at runtime, so consumers installing this package do not need a published @subfay/sdk.",
-    "@subfay/sdk": "file:../typescript",
+    "@subfay/sdk": "^1.0.0",
     "@types/node": "^26.1.1",
     "@types/react": "^18.0.0",
     "react": "^18.2.0",
@@ -63,7 +62,9 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ikeskin/in_app.git",
-    "directory": "sdks/react-native"
+    "url": "git+https://github.com/subfay/subfay-react-native.git"
+  },
+  "bugs": {
+    "url": "https://github.com/subfay/subfay-react-native/issues"
   }
 }
