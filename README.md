@@ -207,3 +207,7 @@ await sdk.configure('pk_test_...', 'sandbox', {
   fetch: myFakeFetch,
 });
 ```
+
+## Example app
+
+`example/` is an Expo app that runs each flow (configure, identify, entitlements, paywall, purchase, restore, balances) on its own screen with a live log. See [example/README.md](example/README.md).
