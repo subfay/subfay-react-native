@@ -8,7 +8,11 @@
  * ```tsx
  * import { Paywall } from '@subfay/react-native/ui';
  *
+ * const products = await fetchProducts({ skus, type: 'subs' });   // expo-iap
+ * const prices = Object.fromEntries(products.map((p) => [p.id, p.displayPrice]));
+ *
  * <Paywall
+ *   prices={prices}
  *   onPurchase={async (plan) => {
  *     const productId = plan.products[0]?.storeProductId;
  *     const result = await requestPurchase(productId);        // expo-iap
@@ -21,6 +25,8 @@
 
 export { Paywall } from './Paywall';
 export type { PaywallProps } from './Paywall';
+export type { PaywallPrices, LegalLink } from './helpers';
+export { priceForPlan, canPurchase, legalLinks } from './helpers';
 export type {
   PaywallConfig,
   PaywallTemplate,
