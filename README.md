@@ -79,7 +79,12 @@ core SDK stays pure-JS:
 import { Paywall } from '@subfay/react-native/ui';
 import { Subfay } from '@subfay/react-native';
 
+// Prices come from the store, keyed by store product id:
+const products = await fetchProducts({ skus: ['pro_monthly', 'pro_yearly'], type: 'subs' }); // expo-iap
+const prices = Object.fromEntries(products.map((p) => [p.id, p.displayPrice]));
+
 <Paywall
+  prices={prices}
   onPurchase={async (plan) => {
     // Run the store transaction with your IAP library, then validate:
     const productId = plan.products[0]?.storeProductId;
@@ -96,6 +101,13 @@ fetch). Purchases stay in your hands — the SDK never runs a store transaction 
 so `onPurchase` is where you call your IAP library and then
 `Subfay.validatePurchase`. When the offering has no paywall configured, it
 renders `fallback` (default: nothing) so you can show your own UI.
+
+**Prices and legal links.** Each plan card shows the localized store price you
+pass in `prices`. A subscription plan without a price cannot be bought, because
+Apple and Google require the price on the purchase screen. The "Terms of Use"
+and "Privacy Policy" links you set in the dashboard are always shown under the
+button; the dashboard will not save a subscription paywall without them. In
+development builds the paywall warns in the console when either is missing.
 
 You can also read the offering data directly:
 
