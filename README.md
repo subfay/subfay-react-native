@@ -114,11 +114,8 @@ import { finishTransaction, purchaseUpdatedListener } from 'expo-iap';
 purchaseUpdatedListener(async (purchase) => {
   if (purchase.purchaseState !== 'purchased') return; // e.g. pending on Android
 
-  // Google needs all three parts, starting with your applicationId.
   const transactionId =
-    Platform.OS === 'ios'
-      ? purchase.transactionId
-      : `${ANDROID_PACKAGE_NAME}|${purchase.productId}|${purchase.purchaseToken}`;
+    Platform.OS === 'ios' ? purchase.transactionId : purchase.purchaseToken;
   if (!transactionId) return;
 
   try {
