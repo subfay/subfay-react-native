@@ -225,6 +225,28 @@ export class SubfaySDK {
   }
 
   /**
+   * The value to put into a store purchase so Apple's and Google's own
+   * notifications name the user: `appAccountToken` on iOS,
+   * `obfuscatedAccountId` on Android. It is the Subfay customer id, a UUID (the
+   * only format Apple accepts) with no personal data.
+   *
+   * Throws SubfayNotIdentifiedError when nobody is identified, rather than
+   * letting a purchase start that names no user.
+   */
+  async getStoreAccountToken(): Promise<string> {
+    this.requireClient();
+    await this.restored;
+
+    if (!this.identity) {
+      throw new SubfayNotIdentifiedError(
+        'Call identify() before starting a store purchase.'
+      );
+    }
+
+    return this.identity.customerId;
+  }
+
+  /**
    * Fetches the full customer profile — email, locale, custom attributes.
    * Cached after the first call; pass `{ refresh: true }` to refetch.
    */
