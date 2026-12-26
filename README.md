@@ -69,6 +69,70 @@ app  ◀──entitlement via this SDK──────────────
 The receipt is validated with your secret key, which is why that step belongs on
 your server. Once Subfay records the entitlement, it shows up here.
 
+### Name the user in the purchase
+
+Pass `Subfay.getStoreAccountToken()` into every store purchase. Apple and Google
+send it back in their own notifications, so Subfay knows whose purchase it is
+even when the notification arrives before your app has validated it.
+
+With `expo-iap` or `react-native-iap`:
+
+```typescript
+import { requestPurchase } from 'expo-iap'; // or 'react-native-iap'
+
+const token = await Subfay.getStoreAccountToken(); // throws before identify()
+
+await requestPurchase({
+  type: 'subs', // 'in-app' for one-time products
+  request: {
+    apple: { sku, appAccountToken: token },
+    google: {
+      skus: [sku],
+      obfuscatedAccountId: token,
+      // subscriptions also need subscriptionOffers here
+    },
+  },
+});
+```
+
+Older versions of these libraries use `ios` / `android` instead of `apple` /
+`google`, and `obfuscatedAccountIdAndroid` instead of `obfuscatedAccountId`.
+Check the types of the version you have installed.
+
+### Validate, then finish
+
+Register the purchase listener once at app start, not on the paywall screen, and
+call `validatePurchase` **before** `finishTransaction`. The store delivers an
+unfinished purchase again on the next launch, so one interrupted by a crash or a
+lost connection is still validated. Once finished, it is not delivered again.
+
+```typescript
+import { Platform } from 'react-native';
+import { finishTransaction, purchaseUpdatedListener } from 'expo-iap';
+
+// At app start, after configure() and identify()
+purchaseUpdatedListener(async (purchase) => {
+  if (purchase.purchaseState !== 'purchased') return; // e.g. pending on Android
+
+  const transactionId =
+    Platform.OS === 'ios' ? purchase.transactionId : purchase.purchaseToken;
+  if (!transactionId) return;
+
+  try {
+    const { isValid } = await Subfay.validatePurchase({
+      platform: Platform.OS === 'ios' ? 'ios' : 'android',
+      transactionId,
+    });
+    if (isValid) {
+      await finishTransaction({ purchase, isConsumable: false });
+    }
+  } catch (error) {
+    // Leave it unfinished: the store delivers it again on the next launch.
+    console.warn('Purchase not validated yet', error);
+  }
+});
+```
+
 ## Paywall
 
 Design a paywall in the Subfay dashboard (Offerings → Design paywall) and render
@@ -81,10 +145,18 @@ import { Subfay } from '@subfay/react-native';
 
 <Paywall
   onPurchase={async (plan) => {
-    // Run the store transaction with your IAP library, then validate:
-    const productId = plan.products[0]?.storeProductId;
-    const result = await requestPurchase(productId);            // expo-iap / react-native-iap
-    await Subfay.validatePurchase({ platform: 'ios', transactionId: result.transactionId });
+    // Start the store transaction with your IAP library. The purchase listener
+    // from "Validate, then finish" validates and finishes it.
+    const sku = plan.products[0]?.storeProductId;
+    if (!sku) return;
+    const token = await Subfay.getStoreAccountToken();
+    await requestPurchase({
+      type: 'subs',
+      request: {
+        apple: { sku, appAccountToken: token },
+        google: { skus: [sku], obfuscatedAccountId: token },
+      },
+    });
   }}
   onRestore={() => restorePurchases()}
   onClose={() => navigation.goBack()}
@@ -93,8 +165,7 @@ import { Subfay } from '@subfay/react-native';
 
 `Paywall` fetches the current offering itself (pass `offering` to skip the
 fetch). Purchases stay in your hands — the SDK never runs a store transaction —
-so `onPurchase` is where you call your IAP library and then
-`Subfay.validatePurchase`. When the offering has no paywall configured, it
+so `onPurchase` is where you call your IAP library. When the offering has no paywall configured, it
 renders `fallback` (default: nothing) so you can show your own UI.
 
 You can also read the offering data directly:
@@ -134,6 +205,8 @@ spend twice is worse than showing nothing.
 - `identify(externalId)` → `CustomerIdentity` — your own user id. Safe to call
   on every launch.
 - `getCurrentCustomer()` → `CustomerIdentity | null`
+- `getStoreAccountToken()` → `string` — the customer id to put into a store
+  purchase. Throws `SubfayNotIdentifiedError` before `identify()`.
 - `getCustomerProfile({ refresh? })` → `Customer` — email, locale, custom
   attributes. A separate call because most screens do not need it.
 - `logout()`
