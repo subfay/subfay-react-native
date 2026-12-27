@@ -6,8 +6,8 @@ name: Release
 # @subfay/sdk (the core client) is a devDependency bundled into dist at build
 # time, so it must already be published to npm — publish @subfay/sdk first.
 #
-# Requires the repo secret NPM_TOKEN (an npm automation token with publish
-# rights to the @subfay scope).
+# npm trusts this workflow directly (Trusted Publisher in the package settings on
+# npmjs.com), so there is no token. Renaming this file breaks that trust.
 on:
   push:
     tags: ['v*']
@@ -23,13 +23,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # npm provenance
+      id-token: write # npm trusted publishing and provenance
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24 # trusted publishing needs npm 11.5.1 or later
           registry-url: https://registry.npmjs.org
 
       # npm install (not ci): the lockfile is regenerated on the first release
@@ -41,8 +41,6 @@ jobs:
 
       - name: Publish
         if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --access public --provenance
 
       - name: Pack (dry run)
