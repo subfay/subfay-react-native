@@ -2,7 +2,11 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { SubfaySDK } from '../sdk';
 import { MemoryStorage } from '../storage';
-import { SubfayConfigurationError, SubfayNotConfiguredError } from '../errors';
+import {
+  SubfayConfigurationError,
+  SubfayNotConfiguredError,
+  SubfayNotIdentifiedError,
+} from '../errors';
 
 const PK = 'pk_live_abcdefghijklmnopqrstuvwxyz123456';
 const PK_TEST = 'pk_test_abcdefghijklmnopqrstuvwxyz123456';
@@ -483,5 +487,36 @@ describe('validatePurchase', () => {
     await sdk.validatePurchase({ platform: 'ios', transactionId: '1' });
 
     expect(await sdk.hasEntitlement('pro')).toBe(true);
+  });
+});
+
+describe('getStoreAccountToken', () => {
+  it('returns the Subfay customer id, not the app user id', async () => {
+    const { sdk, options } = makeSdk(fakeFetch(defaultRoute));
+    await sdk.configure(PK, 'production', options);
+    await sdk.identify('user_1');
+
+    expect(await sdk.getStoreAccountToken()).toBe(identifyResponse.customerId);
+  });
+
+  it('works from the restored session on the next launch', async () => {
+    const { sdk, storage, options } = makeSdk(fakeFetch(defaultRoute));
+    await sdk.configure(PK, 'production', options);
+    await sdk.identify('user_1');
+
+    const next = makeSdk(fakeFetch(defaultRoute), storage);
+    await next.sdk.configure(PK, 'production', next.options);
+
+    expect(await next.sdk.getStoreAccountToken()).toBe(identifyResponse.customerId);
+  });
+
+  it('refuses before identify and after logout', async () => {
+    const { sdk, options } = makeSdk(fakeFetch(defaultRoute));
+    await sdk.configure(PK, 'production', options);
+    await expect(sdk.getStoreAccountToken()).rejects.toThrow(SubfayNotIdentifiedError);
+
+    await sdk.identify('user_1');
+    await sdk.logout();
+    await expect(sdk.getStoreAccountToken()).rejects.toThrow(SubfayNotIdentifiedError);
   });
 });
