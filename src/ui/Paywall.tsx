@@ -3,7 +3,8 @@ import type { ComponentType } from 'react';
 import type { CurrentOffering, OfferingPlan } from '@subfay/sdk';
 
 import { Subfay } from '../instance';
-import type { PaywallConfig } from './types';
+import { canPurchase, configWarnings, legalLinks, parseConfig, priceForPlan } from './helpers';
+import type { PaywallPrices } from './helpers';
 
 // react-native is a runtime peer dependency. Loading it via require (rather than
 // a static import) keeps it out of the type graph, so this package builds and
@@ -17,8 +18,11 @@ const RN = require('react-native') as {
   Image: ComponentType<any>;
   ScrollView: ComponentType<any>;
   ActivityIndicator: ComponentType<any>;
+  Linking: { openURL: (url: string) => Promise<unknown> };
 };
-const { View, Text, Pressable, Image, ScrollView, ActivityIndicator } = RN;
+const { View, Text, Pressable, Image, ScrollView, ActivityIndicator, Linking } = RN;
+
+declare const __DEV__: boolean | undefined;
 
 export interface PaywallProps {
   /**
@@ -38,16 +42,14 @@ export interface PaywallProps {
   loading?: React.ReactNode;
   /** Shown when there is no current offering or no paywall configured. */
   fallback?: React.ReactNode;
-}
-
-function parseConfig(offering: CurrentOffering | null | undefined): PaywallConfig | null {
-  const raw = offering?.paywall?.config;
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as PaywallConfig;
-  } catch {
-    return null;
-  }
+  /**
+   * Localized store prices, keyed by store product id — what your IAP library
+   * returns (e.g. expo-iap `displayPrice`, react-native-iap `localizedPrice`).
+   * Each plan shows the price of its first product found here. A subscription
+   * plan without a price cannot be bought, because the stores require the price
+   * on the purchase screen.
+   */
+  prices?: PaywallPrices;
 }
 
 /**
@@ -55,7 +57,7 @@ function parseConfig(offering: CurrentOffering | null | undefined): PaywallConfi
  * itself unless one is passed in. Purchases are delegated to `onPurchase`.
  */
 export function Paywall(props: PaywallProps): React.ReactElement | null {
-  const { onPurchase, onRestore, onClose, loading, fallback } = props;
+  const { onPurchase, onRestore, onClose, loading, fallback, prices } = props;
 
   const [offering, setOffering] = useState<CurrentOffering | null | undefined>(
     props.offering
@@ -82,6 +84,13 @@ export function Paywall(props: PaywallProps): React.ReactElement | null {
 
   const config = useMemo(() => parseConfig(offering), [offering]);
   const plans = offering?.plans ?? [];
+
+  useEffect(() => {
+    if (!config || typeof __DEV__ === 'undefined' || !__DEV__) return;
+    for (const warning of configWarnings(config, plans, prices)) {
+      console.warn(`[Subfay Paywall] ${warning}`);
+    }
+  }, [config, plans, prices]);
   const currentId = offering?.currentPlan?.identifier ?? null;
   const currentGrade = offering?.currentPlan?.grade ?? null;
 
@@ -132,8 +141,10 @@ export function Paywall(props: PaywallProps): React.ReactElement | null {
   const ctaLabel =
     selectedStatus === 'upgrade' ? 'Upgrade' : selectedStatus === 'downgrade' ? 'Downgrade' : content.ctaLabel || 'Continue';
 
+  const purchasable = !!selectedPlan && canPurchase(selectedPlan, prices);
+
   const handleCta = async () => {
-    if (!selectedPlan || busy) return;
+    if (!selectedPlan || busy || !purchasable) return;
     try {
       setBusy(true);
       await onPurchase(selectedPlan);
@@ -164,6 +175,7 @@ export function Paywall(props: PaywallProps): React.ReactElement | null {
     const isSel = selected === plan.identifier && !isCurrent;
     const badge = badgeFor(plan);
     const sub = subFor(plan);
+    const price = priceForPlan(plan, prices);
     return (
       <Pressable
         onPress={() => canSelect && setSelected(plan.identifier)}
@@ -211,7 +223,10 @@ export function Paywall(props: PaywallProps): React.ReactElement | null {
             />
           ) : null}
         </View>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 2, alignItems: 'baseline' }}>
+          {price ? (
+            <Text style={{ color: theme.textColor, fontWeight: '700', fontSize: big ? 16 : 14 }}>{price}</Text>
+          ) : null}
           <Text style={{ color: theme.mutedTextColor, fontSize: 12 }}>{plan.planType}</Text>
           {plan.originalDisplayPrice ? (
             <Text style={{ color: theme.mutedTextColor, fontSize: 12, textDecorationLine: 'line-through' }}>
@@ -247,6 +262,7 @@ export function Paywall(props: PaywallProps): React.ReactElement | null {
   );
 
   const highlightPlan = plans.find((p) => p.identifier === content.highlightPlanIdentifier) ?? plans[0];
+  const links = legalLinks(config);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.backgroundColor }}>
@@ -292,13 +308,13 @@ export function Paywall(props: PaywallProps): React.ReactElement | null {
         <View style={{ marginTop: 'auto', gap: 12 }}>
           <Pressable
             onPress={handleCta}
-            disabled={busy || !selectedPlan}
+            disabled={busy || !purchasable}
             style={{
               backgroundColor: theme.primaryColor,
               borderRadius: radius,
               paddingVertical: 14,
               alignItems: 'center',
-              opacity: busy || !selectedPlan ? 0.7 : 1,
+              opacity: busy || !purchasable ? 0.7 : 1,
             }}
           >
             {busy ? (
@@ -316,10 +332,22 @@ export function Paywall(props: PaywallProps): React.ReactElement | null {
             </Pressable>
           ) : null}
 
-          {content.showFooter !== false && content.footer.disclaimer ? (
+          {content.showFooter !== false && content.footer?.disclaimer ? (
             <Text style={{ color: theme.mutedTextColor, fontSize: 11, textAlign: 'center' }}>
               {content.footer.disclaimer}
             </Text>
+          ) : null}
+
+          {links.length > 0 ? (
+            <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16 }}>
+              {links.map((link) => (
+                <Pressable key={link.url} accessibilityRole="link" onPress={() => void Linking.openURL(link.url)}>
+                  <Text style={{ color: theme.mutedTextColor, fontSize: 11, textDecorationLine: 'underline' }}>
+                    {link.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
           ) : null}
         </View>
       </ScrollView>
